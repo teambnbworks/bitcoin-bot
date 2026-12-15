@@ -27,6 +27,7 @@ select{background:#0b1220;color:#e8edf7;border:1px solid #34445e;border-radius:8
 <div class="card"><div class="label">Stored market candles</div><div class="value" id="candles">—</div></div>
 <div class="card"><div class="label">Collected news / events</div><div class="value" id="knowledge">—</div></div>
 </div>
+<section><div class="row"><h2>Live executed trades</h2><span class="tag" id="tradeStatus">Waiting for exchange prints…</span></div><div class="muted" style="margin-bottom:10px">Public Kraken BTC/USD market executions · newest first</div><div style="overflow-x:auto"><table><thead><tr><th>Exchange time</th><th>Price (USD)</th><th>Quantity (BTC)</th><th>Notional (USD)</th></tr></thead><tbody id="trades"><tr><td colspan="4" class="muted">Waiting for live trades…</td></tr></tbody></table></div></section>
 <section><div class="row"><h2>BTC historical price</h2><select id="interval"><option value="1m">1 minute</option><option value="1h">1 hour</option><option value="1d">1 day</option></select></div><canvas id="chart" width="1100" height="280"></canvas><div class="muted" id="chartNote">Loading historical candles…</div></section>
 <section><h2>Historical backfill progress</h2><div id="historyJobs" class="muted">No backfill job recorded. Run the historical importer from the backend environment.</div></section>
 <section><h2>Data feed health</h2><div id="feeds" class="muted">Waiting for backend…</div></section>
@@ -58,6 +59,14 @@ function render(d){
  $("feeds").innerHTML=(d.feeds||[]).map(f=>"<div>"+escapeHtml(f.feed_name)+": <b>"+escapeHtml(f.status)+"</b> · "+fmtTime(f.last_event_at)+(f.last_error?" · "+escapeHtml(f.last_error):"")+"</div>").join("")||"No feed status yet";
  $("historyJobs").innerHTML=(d.history_jobs||[]).map(j=>"<div><b>"+escapeHtml(j.interval)+"</b>: "+escapeHtml(j.status)+" · "+Number(j.rows_saved||0).toLocaleString()+" rows · "+fmtTime(j.updated_at)+(j.last_error?" · "+escapeHtml(j.last_error):"")+"</div>").join("")||"No historical backfill job recorded yet.";
  $("news").innerHTML=(d.news||[]).map(n=>'<div class="news"><a href="'+safeHref(n.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(n.title)+'</a><small>'+escapeHtml(n.source)+' · '+fmtTime(n.published_at)+' · '+escapeHtml(n.sentiment_label)+'</small></div>').join("")||"No news collected yet";
+}
+async function refreshTrades(){
+ try{
+  const r=await fetch("/api/trades?limit=100");if(!r.ok)throw Error(r.status);
+  const d=await r.json(),items=d.trades||[];
+  $("tradeStatus").textContent=items.length?items.length+" recent executions":"No executions received";
+  $("trades").innerHTML=items.map(t=>"<tr><td>"+fmtTime(new Date(Number(t.trade_time_ms)).toISOString())+"</td><td>$"+Number(t.price).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+"</td><td>"+Number(t.quantity||0).toFixed(8)+"</td><td>$"+(Number(t.price)*Number(t.quantity||0)).toLocaleString(undefined,{maximumFractionDigits:2})+"</td></tr>").join("")||'<tr><td colspan="4" class="muted">No trades received from Kraken yet. Check the market_stream feed status above.</td></tr>';
+ }catch(e){$("tradeStatus").textContent="Trade feed unavailable";$("trades").innerHTML='<tr><td colspan="4">Could not load trades: '+escapeHtml(e.message)+'</td></tr>'}
 }
 async function drawChart(){
  try{
@@ -97,5 +106,5 @@ async function refreshDossier(){
 }
 async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
 $("interval").addEventListener("change",drawChart);
-refresh();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
+refresh();refreshTrades();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(refreshTrades,2000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
 </script></body></html>
