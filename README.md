@@ -43,6 +43,16 @@ python -m backend.app.backfill_history --intervals 1d,1h
 
 The importer checkpoints each page in SQLite and resumes from the saved cursor if interrupted. It uses public Binance REST market data and does not require an API key. To request other supported Binance kline intervals, pass them explicitly, for example `--intervals 4h,1d`. Full one-minute history is intentionally not the default because it involves millions of rows and thousands of API pages; the live trade stream plus recent 1m candles cover the initial prototype.
 
+## Contributor-supplied research dossier
+
+A structured archive of the December 15, 2026 dossier is stored at
+`data/btc_deep_research_dossier_2026-12-15.json` and exposed read-only at
+`/api/dossier`. The dashboard labels it as user-supplied and unverified.
+It preserves historical eras, cycle reference values, major event claims,
+research domains, and truth-audit handling rules. The supplied snapshot and
+2025-2026 claims are not promoted to verified/live market data. Scenario
+probabilities and price-level narratives are not used to generate trade calls.
+
 ## Data coverage caveats
 
 - Binance BTCUSDT history begins with that exchange pair's listing-era coverage, not Bitcoin's genesis in 2009.
