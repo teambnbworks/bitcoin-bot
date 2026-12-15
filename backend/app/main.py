@@ -84,11 +84,34 @@ def trades(limit: int = Query(100, ge=1, le=500)):
     """Return the latest real executed BTC/USD prints received from Kraken."""
     with connect() as conn:
         rows = conn.execute(
-            """SELECT id,symbol,price,quantity,trade_time_ms,received_at
+            """SELECT id,symbol,price,quantity,side,trade_time_ms,received_at
                FROM market_ticks ORDER BY id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
     return {"symbol": "BTC/USD", "provider": "Kraken Spot", "trades": [dict(r) for r in rows]}
+
+
+@app.get("/api/flow")
+def trade_flow(window: int = Query(5, ge=1, le=60)):
+    """Descriptive executed-volume split by exchange-reported aggressor side."""
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) AS trade_count,
+                 COALESCE(SUM(CASE WHEN side='buy' THEN quantity ELSE 0 END),0) AS buy_volume,
+                 COALESCE(SUM(CASE WHEN side='sell' THEN quantity ELSE 0 END),0) AS sell_volume,
+                 COALESCE(SUM(CASE WHEN side NOT IN ('buy','sell') THEN quantity ELSE 0 END),0) AS unknown_volume,
+                 COALESCE(SUM(CASE WHEN side='buy' THEN price*quantity ELSE 0 END),0) AS buy_notional,
+                 COALESCE(SUM(CASE WHEN side='sell' THEN price*quantity ELSE 0 END),0) AS sell_notional
+               FROM market_ticks WHERE trade_time_ms >= ?""",
+            (int(datetime.now(timezone.utc).timestamp()*1000)-window*60*1000,),
+        ).fetchone()
+    buy=float(row["buy_volume"]); sell=float(row["sell_volume"]); total=buy+sell
+    return {"window_minutes":window,"trade_count":int(row["trade_count"]),
+        "buy_volume_btc":buy,"sell_volume_btc":sell,"unknown_volume_btc":float(row["unknown_volume"]),
+        "buy_pct":round(100*buy/total,2) if total else None,
+        "sell_pct":round(100*sell/total,2) if total else None,
+        "buy_notional_usd":float(row["buy_notional"]),"sell_notional_usd":float(row["sell_notional"]),
+        "basis":"Kraken-reported aggressor side of executed spot trades; not trader positioning or a price forecast"}
 
 @app.get("/api/candles")
 def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
