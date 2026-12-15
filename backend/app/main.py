@@ -5,23 +5,25 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
 
-from .db import connect, init_db
+load_dotenv("backend/.env")
+
+from .db import connect, init_db, upsert_feed_status
 from .collectors import backfill_candles, market_stream, news_loop
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-WEB_DIR = os.path.join(BASE, "web")
+WEB_DIR = os.path.join(BASE, "backend", "web")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     try:
         await backfill_candles(int(os.getenv("HISTORICAL_DAYS", "30")))
-    except Exception:
-        pass
+    except Exception as exc:
+        upsert_feed_status("historical_candles", "disconnected", error=str(exc)[:500])
     tasks = [
         asyncio.create_task(market_stream(), name="market-stream"),
         asyncio.create_task(news_loop(), name="news-collector"),
@@ -47,14 +49,26 @@ def summary():
         candle_count = conn.execute("SELECT COUNT(*) n FROM candles").fetchone()["n"]
         news = [dict(r) for r in conn.execute("SELECT source,title,url,published_at,fetched_at,sentiment_label FROM news_items ORDER BY id DESC LIMIT 20")]
         tick_count = conn.execute("SELECT COUNT(*) n FROM market_ticks").fetchone()["n"]
+        feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status ORDER BY feed_name").fetchall()]
     return {
         "symbol": "BTCUSDT",
         "latest_tick": dict(tick) if tick else None,
         "candle_count": candle_count,
         "tick_count": tick_count,
         "news": news,
+        "feeds": feeds,
         "server_time": datetime.now(timezone.utc).isoformat(),
     }
+
+@app.get("/api/candles")
+def candles(limit: int = 300):
+    limit = max(1, min(limit, 1000))
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT open_time_ms,open,high,low,close,volume FROM candles WHERE symbol='BTCUSDT' AND interval='1m' ORDER BY open_time_ms DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return {"candles": [dict(r) for r in reversed(rows)]}
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
