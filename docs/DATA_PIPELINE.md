@@ -1,25 +1,33 @@
 # Data pipeline and integrity rules
 
-## Market data
-- Instrument: Binance spot BTCUSDT public market stream.
-- Live collector stores each public trade event with exchange trade time and local receive time.
-- Historical collector imports one-minute OHLCV candles and upserts by (symbol, interval, open_time).
-- Current bootstrap default is 30 days, configurable with HISTORICAL_DAYS. This is intentionally bounded for the first zero-cost run; full-history backfill is a separate rate-limited job to avoid long startup and API pressure.
-- Never treat a missing or stale stream as live. The UI marks the latest trade stale after 15 seconds.
+## Live market data
+- Instrument: Binance spot BTCUSDT public trade stream.
+- Each trade event is stored with exchange trade time and local receive time.
+- The backend reconnects with bounded exponential backoff.
+- The UI must mark the feed stale when the latest event is old; a disconnected feed is never presented as live.
 
-## News
-- RSS sources are polled on a separate slower schedule (default 120 seconds).
-- Each item retains source host, title, canonical URL, publication timestamp when supplied, fetch timestamp, summary, and a baseline sentiment label.
-- RSS history is limited by each publisher's feed retention. This is not a complete historical news archive.
-- Keyword sentiment is a baseline label only; it is not an impact forecast.
+## Historical OHLCV
+- Startup imports recent one-minute candles (default 30 days).
+- `python -m backend.app.backfill_history --intervals 1d,1h` imports available Binance BTCUSDT daily and hourly history from 2017-08-17 onward.
+- Every API page is committed with a persistent cursor in `backfill_progress`; rerunning resumes safely.
+- Binance BTCUSDT coverage is not Bitcoin's complete history since genesis. Additional source adapters are needed for pre-listing history.
+- Full one-minute history is not the default because it requires millions of rows and thousands of API requests. It can be requested explicitly after storage and rate-limit capacity are assessed.
 
-## Prediction research
-- The schema reserves research_observations for timestamped, non-executable research classifications.
+## News and global events
+- RSS feeds are polled on a separate schedule (default 120 seconds).
+- Configurable feed list is set through `NEWS_FEEDS`.
+- Each article retains publisher host, title, URL, publication timestamp when supplied, fetch timestamp, summary, and a basic sentiment label.
+- Event taxonomy currently tags monetary policy, macroeconomics, regulation, security incidents, institutional adoption, and crypto-market headlines.
+- Relevance and severity are keyword-based triage metadata. They are not an impact forecast or evidence of causality.
+- RSS retention varies by publisher; this collector does not create a complete all-time news archive.
+
+## Research and evaluation
+- `research_observations` is reserved for timestamped, non-executable research classifications.
 - A future evaluator must define horizon and resolution rules before measuring outcomes.
 - Pending, resolved, expired, and invalidated observations must be reported separately.
-- Do not calculate a success rate from unresolved observations or use future data in model features.
+- Avoid future-data leakage with time-based splits and walk-forward evaluation.
 
 ## Operations
 - Backend process must stay running and have network access to collect public feeds.
 - Browser polling every five seconds only refreshes the UI; it does not keep the backend alive.
-- SQLite is suitable for a local prototype. A hosted multi-worker deployment should migrate to a managed database with persistent storage.
+- SQLite is suitable for a local single-process prototype. A hosted multi-worker deployment should migrate to persistent managed storage.
