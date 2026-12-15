@@ -1,44 +1,58 @@
 # Bitcoin Research Intelligence
 
-A Bitcoin-only, zero-budget-first research dashboard. The initial implementation focuses on reliable data collection, provenance, persistence, and transparent evaluation. It does not connect to an exchange account or place orders.
+A Bitcoin-only, zero-budget-first research dashboard. The project prioritizes data provenance, historical context, news/event knowledge, and reproducible paper research. It does not connect to exchange accounts or place orders.
 
-## Current scope
+## Current implementation
 
-- Public BTCUSDT market data from Binance public REST + WebSocket feeds.
-- Historical OHLCV backfill (bounded initial window; extendable incrementally).
-- RSS news ingestion with source URL, publication time, fetch time, and deduplication.
-- SQLite persistence for a no-cost local prototype.
-- Five-second dashboard refresh; market stream remains event-driven.
-- Research observations and paper-evaluation records; no real-money execution.
+- Public Binance BTCUSDT trade stream with reconnect/backoff.
+- Recent one-minute OHLCV import on backend startup (default 30 days).
+- Resumable historical OHLCV importer for full available Binance BTCUSDT daily and hourly history, starting from the pair's listing-era history.
+- SQLite persistence for local zero-cost development.
+- RSS collection from crypto and selected macroeconomic publishers.
+- Transparent keyword-based sentiment and event classification.
+- API endpoints for market summary, candles, news, events, feed health, and backfill progress.
+- Dashboard refresh every five seconds; market collection runs independently of the browser.
 
 ## Run locally
 
 1. Install Python 3.11+.
-2. Create and activate a virtual environment.
+2. From the repository root, create and activate a virtual environment.
 3. Install dependencies: `pip install -r backend/requirements.txt`
 4. Copy `backend/.env.example` to `backend/.env` if desired.
-5. Run: `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`
+5. Start the backend: `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`
 6. Open http://127.0.0.1:8000
 
-The backend must remain running and have internet access to collect live external data. A browser refresh interval does not make a sleeping/free-tier host run continuously.
+## Import historical data
+
+In a second terminal, from the repository root, run:
+
+```bash
+python -m backend.app.backfill_history --intervals 1d,1h
+```
+
+The importer checkpoints each page in SQLite and resumes from the saved cursor if interrupted. It uses public Binance REST market data and does not require an API key. To request other supported Binance kline intervals, pass them explicitly, for example `--intervals 4h,1d`. Full one-minute history is intentionally not the default because it involves millions of rows and thousands of API pages; the live trade stream plus recent 1m candles cover the initial prototype.
+
+## Data coverage caveats
+
+- Binance BTCUSDT history begins with that exchange pair's listing-era coverage, not Bitcoin's genesis in 2009.
+- The 1d and 1h backfill covers the available Binance pair history. The startup 1m import is bounded to the most recent 30 days by default.
+- RSS feeds expose only the publisher's retained feed window. They are not a complete historical news archive. The event table classifies collected articles; it does not prove that an event caused a price move.
+- Keyword sentiment/event tags are triage baselines, not trained AI predictions.
+- Free endpoints can throttle, change, or become unavailable. Feed health and timestamps must be checked before treating data as current.
 
 ## Data integrity
 
 - Store exchange event time and local receive time separately.
 - Mark feed health and last-seen timestamps.
 - Never label stale or disconnected data as live.
-- Preserve original news URL, source, published time, and fetched time.
-- Predictions/outcomes must be timestamped and evaluated only after their horizon closes.
-- Keep unresolved/expired observations separate from successes and failures.
+- Preserve original news URL, source, publication time, and fetch time.
+- Keep unresolved/expired research observations separate from resolved outcomes.
+- Do not calculate success rates from pending observations or use future data in model features.
 
-## Roadmap
+## Operations
 
-1. Data ingestion + persistent storage (current foundation).
-2. Historical news/event archive and source reliability metadata.
-3. Research feature generation and walk-forward validation.
-4. Paper-only prediction ledger and performance analytics.
-5. Dashboard expansion and deployment evaluation.
+The backend process must remain running and have internet access to collect external data. A five-second browser refresh does not keep a sleeping/free-tier host alive. SQLite is appropriate for a single-process local prototype; a hosted multi-worker deployment should use persistent storage and a database designed for concurrent access.
 
 ## Important
 
-This is an educational research and paper-simulation project, not financial advice. Model outputs are uncertain and must not be treated as instructions to trade.
+This is an educational research and paper-simulation project, not financial advice. Model outputs are uncertain and are not instructions to trade.
