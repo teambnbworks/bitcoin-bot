@@ -14,6 +14,11 @@
 - Full one-minute history is not the default because it requires millions of rows and thousands of API requests. It can be requested explicitly after storage and rate-limit capacity are assessed.
 
 ## News and global events
+- GDELT DOC 2.0 adds a broad global article search across monitored languages over a rolling recent window. The live collector polls every 300 seconds by default.
+- Run \`python -m backend.app.backfill_gdelt --days 30\` to seed recent GDELT article metadata. The API supports a rolling window of roughly three months and caps article-list calls at 250 records; daily slices still may be incomplete during high-volume periods.
+- Keep request spacing conservative; the backfill defaults to a six-second pause between daily requests.
+
+
 - RSS feeds are polled on a separate schedule (default 120 seconds).
 - Configurable feed list is set through `NEWS_FEEDS`.
 - Each article retains publisher host, title, URL, publication timestamp when supplied, fetch timestamp, summary, and a basic sentiment label.
