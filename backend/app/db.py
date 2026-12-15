@@ -47,6 +47,33 @@ CREATE TABLE IF NOT EXISTS news_items (
 );
 CREATE INDEX IF NOT EXISTS idx_news_published ON news_items(published_at);
 
+CREATE TABLE IF NOT EXISTS global_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    news_id INTEGER UNIQUE,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    url TEXT NOT NULL,
+    published_at TEXT,
+    detected_at TEXT NOT NULL,
+    relevance_score INTEGER NOT NULL DEFAULT 0,
+    severity TEXT NOT NULL DEFAULT 'normal',
+    keywords TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_published ON global_events(published_at);
+CREATE INDEX IF NOT EXISTS idx_events_category ON global_events(category);
+
+CREATE TABLE IF NOT EXISTS backfill_progress (
+    symbol TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    next_start_ms INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    rows_saved INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    last_error TEXT,
+    PRIMARY KEY(symbol, interval)
+);
+
 CREATE TABLE IF NOT EXISTS research_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -82,6 +109,10 @@ def connect():
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # Safe additive migrations for databases created by earlier commits.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_items)")}
+        if "sentiment_label" not in columns:
+            conn.execute("ALTER TABLE news_items ADD COLUMN sentiment_label TEXT NOT NULL DEFAULT 'unclassified'")
 
 def upsert_feed_status(name: str, status: str, last_event_at: str | None = None, error: str | None = None):
     with connect() as conn:
