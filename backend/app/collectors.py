@@ -77,13 +77,39 @@ async def market_stream():
                     "method": "subscribe",
                     "params": {"channel": "trade", "symbol": [PAIR], "snapshot": True},
                 }))
+                await ws.send(json.dumps({
+                    "method": "subscribe",
+                    "params": {"channel": "book", "symbol": [PAIR], "depth": 25, "snapshot": True},
+                }))
                 upsert_feed_status("market_stream", "connected", utc_now())
                 delay = 1
                 async for raw in ws:
                     msg = json.loads(raw)
-                    if msg.get("channel") != "trade":
+                    channel = msg.get("channel")
+                    if channel not in ("trade", "book"):
                         if msg.get("success") is False or msg.get("error"):
                             raise RuntimeError(str(msg.get("error") or msg)[:400])
+                        continue
+                    if channel == "book":
+                        received = utc_now()
+                        for update in msg.get("data", []):
+                            if msg.get("type") == "snapshot":
+                                with connect() as conn:
+                                    conn.execute("DELETE FROM order_book_levels")
+                            with connect() as conn:
+                                for side_key, side_name in (("bids", "bid"), ("asks", "ask")):
+                                    for level in update.get(side_key, []):
+                                        price = float(level["price"])
+                                        quantity = float(level.get("qty", 0))
+                                        if quantity <= 0:
+                                            conn.execute("DELETE FROM order_book_levels WHERE side=? AND price=?", (side_name, price))
+                                        else:
+                                            conn.execute(
+                                                """INSERT INTO order_book_levels(side,price,quantity,updated_at) VALUES(?,?,?,?)
+                                                   ON CONFLICT(side,price) DO UPDATE SET quantity=excluded.quantity,updated_at=excluded.updated_at""",
+                                                (side_name, price, quantity, received),
+                                            )
+                        upsert_feed_status("order_book", "connected", received)
                         continue
                     for trade in msg.get("data", []):
                         stamp = trade.get("timestamp")
