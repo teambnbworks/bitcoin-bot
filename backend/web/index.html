@@ -32,6 +32,13 @@ select{background:#0b1220;color:#e8edf7;border:1px solid #34445e;border-radius:8
 <section><h2>Data feed health</h2><div id="feeds" class="muted">Waiting for backend…</div></section>
 <section><h2>Global and Bitcoin-related events</h2><div id="events" class="muted">Waiting for event collector…</div></section>
 <section><h2>Latest collected news</h2><div id="news" class="muted">Waiting for news collector…</div></section>
+<section><div class="row"><h2>Reference research dossier</h2><span class="tag">USER-SUPPLIED · NOT VERIFIED</span></div>
+<p class="muted" id="dossierNote">Loading archived research…</p>
+<div class="grid" id="dossierMetrics"></div>
+<h3 style="font-size:14px">Historical cycle drawdowns (reference values)</h3>
+<div style="overflow-x:auto"><table><thead><tr><th>Cycle</th><th>Peak</th><th>Trough</th><th>Drawdown</th><th>Review status</th></tr></thead><tbody id="dossierCycles"></tbody></table></div>
+<h3 style="font-size:14px;margin-top:18px">Major historical reference events</h3><div id="dossierEvents" class="muted"></div>
+</section>
 <section><h2>Research integrity</h2><p class="muted">Event categories and sentiment currently use transparent keyword rules for triage, not a trained AI model or causal market-impact claim. Historical backfill coverage is limited to the selected exchange's BTCUSDT listing history. Missing, stale, or disconnected feeds must never be treated as live.</p></section>
 </main>
 <script>
@@ -72,7 +79,23 @@ async function refreshEvents(){
  $("events").innerHTML=(d.events||[]).map(e=>'<div class="news"><a href="'+safeHref(e.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(e.title)+'</a><small><span class="tag">'+escapeHtml(e.category)+'</span> <span class="tag">'+escapeHtml(e.severity)+'</span> '+escapeHtml(e.source)+' · relevance '+Number(e.relevance_score)+'/100 · '+fmtTime(e.published_at)+'</small></div>').join("")||"No classified events yet.";
  }catch(e){$("events").textContent="Event archive unavailable."}
 }
+async function refreshDossier(){
+ try{
+  const r=await fetch("/api/dossier");if(!r.ok)throw Error(r.status);
+  const d=await r.json();if(d.error)throw Error(d.error);
+  $("dossierNote").textContent=d.important_note+" Dataset: "+d.dataset_id+" · compiled "+d.compiled_at;
+  const s=d.snapshot||{};
+  $("dossierMetrics").innerHTML=[
+   ["Snapshot date",s.as_of||"—"],
+   ["Contributor-reported price range",s.price_usd_low&&s.price_usd_high?"$"+Number(s.price_usd_low).toLocaleString()+" – $"+Number(s.price_usd_high).toLocaleString():"Not supplied"],
+   ["Claimed ATH",s.claimed_ath_usd?"$"+Number(s.claimed_ath_usd).toLocaleString()+" · "+escapeHtml(s.claimed_ath_date):"—"],
+   ["Claimed cycle low",s.claimed_cycle_low_usd?"$"+Number(s.claimed_cycle_low_usd).toLocaleString()+" · "+escapeHtml(s.claimed_cycle_low_date):"—"]
+  ].map(x=>'<div class="card"><div class="label">'+x[0]+'</div><div class="value" style="font-size:17px">'+x[1]+'</div></div>').join("");
+  $("dossierCycles").innerHTML=(d.cycle_drawdowns||[]).map(x=>"<tr><td>"+escapeHtml(x.cycle)+"</td><td>$"+Number(x.peak_usd).toLocaleString()+"</td><td>$"+Number(x.trough_usd).toLocaleString()+"</td><td>"+Number(x.drawdown_pct)+"%</td><td>"+escapeHtml(x.verification_status)+"</td></tr>").join("");
+  $("dossierEvents").innerHTML=(d.major_events||[]).map(x=>'<div class="news"><b>'+escapeHtml(x.date)+'</b> · '+escapeHtml(x.event)+'<small>'+escapeHtml(x.category)+' · '+escapeHtml(x.verification_status)+'</small></div>').join("");
+ }catch(e){$("dossierNote").textContent="Dossier unavailable: "+e.message}
+}
 async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
 $("interval").addEventListener("change",drawChart);
-refresh();drawChart();refreshEvents();setInterval(refresh,5000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
+refresh();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
 </script></body></html>
