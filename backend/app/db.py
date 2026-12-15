@@ -21,6 +21,15 @@ CREATE TABLE IF NOT EXISTS market_ticks (
 );
 CREATE INDEX IF NOT EXISTS idx_ticks_time ON market_ticks(trade_time_ms);
 
+CREATE TABLE IF NOT EXISTS order_book_levels (
+    side TEXT NOT NULL,
+    price REAL NOT NULL,
+    quantity REAL NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(side, price)
+);
+CREATE INDEX IF NOT EXISTS idx_book_side_price ON order_book_levels(side, price);
+
 CREATE TABLE IF NOT EXISTS candles (
     symbol TEXT NOT NULL,
     interval TEXT NOT NULL,
