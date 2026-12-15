@@ -5,7 +5,7 @@ The app is a continuously running FastAPI collector. Deploy it to an always-on L
 ## What this deployment provides
 
 - Container restarts automatically after a VM reboot.
-- SQLite database is stored in a named Docker volume, not in the container layer.
+- SQLite database is stored in a named Docker volume at `/app/persist`, separate from the dossier files at `/app/data`.
 - Health check is available at `/api/health`.
 - Dashboard is served at `/`.
 
