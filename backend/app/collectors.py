@@ -50,7 +50,7 @@ async def backfill_candles(days: int = 30, interval: str | None = None) -> int:
     duration_ms = kraken_interval * 60 * 1000
     for row in rows:
         open_ms = int(float(row[0]) * 1000)
-        values.append((SYMBOL, selected, open_ms, float(row[2]), float(row[1]), float(row[3]),
+        values.append((SYMBOL, selected, open_ms, float(row[1]), float(row[2]), float(row[3]),
                        float(row[4]), float(row[6]), open_ms + duration_ms - 1, "kraken_rest"))
     if values:
         with connect() as conn:
