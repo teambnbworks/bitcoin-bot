@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
+from pydantic import BaseModel, Field
 from fastapi.responses import HTMLResponse
 
 load_dotenv("backend/.env")
@@ -136,6 +137,80 @@ def order_book(depth: int = Query(10, ge=1, le=25)):
         "ask_depth_pct":round(100*ask_depth/total,2) if total else None,
         "updated_at":max([r["updated_at"] for r in bid_rows+ask_rows],default=None),
         "basis":"Resting spot limit orders in the visible book; not executed trades or trader long/short positions"}
+
+
+class PaperTradeInput(BaseModel):
+    direction: str
+    entry_price: float = Field(gt=0)
+    take_profit: float = Field(gt=0)
+    stop_loss: float = Field(gt=0)
+    quantity: float = Field(gt=0)
+    source: str = "research"
+    rationale: str = ""
+
+@app.post("/api/paper-trades")
+def create_paper_trade(item: PaperTradeInput):
+    direction = item.direction.upper()
+    if direction not in ("LONG", "SHORT"):
+        raise HTTPException(400, "direction must be LONG or SHORT")
+    valid = (item.take_profit > item.entry_price > item.stop_loss) if direction == "LONG" else (item.take_profit < item.entry_price < item.stop_loss)
+    if not valid:
+        raise HTTPException(400, "TP/SL must be on the correct sides of entry for the selected direction")
+    created = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        cur = conn.execute(
+            """INSERT INTO paper_trades(created_at,direction,entry_price,take_profit,stop_loss,quantity,source,rationale)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (created,direction,item.entry_price,item.take_profit,item.stop_loss,item.quantity,item.source[:80],item.rationale[:2000]),
+        )
+        trade_id = cur.lastrowid
+    return {"id":trade_id,"status":"OPEN","created_at":created,"paper_only":True}
+
+@app.get("/api/paper-trades")
+def list_paper_trades(limit: int = Query(200, ge=1, le=1000)):
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM paper_trades ORDER BY id DESC LIMIT ?",(limit,)).fetchall()]
+        total = conn.execute("SELECT COUNT(*) n FROM paper_trades").fetchone()["n"]
+        stats = dict(conn.execute("""SELECT
+          SUM(CASE WHEN status='CLOSED' THEN 1 ELSE 0 END) closed,
+          SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) opened,
+          SUM(CASE WHEN status='CLOSED' AND pnl_net>0 THEN 1 ELSE 0 END) wins,
+          SUM(CASE WHEN status='CLOSED' AND pnl_net<=0 THEN 1 ELSE 0 END) losses,
+          COALESCE(SUM(CASE WHEN status='CLOSED' THEN pnl_net ELSE 0 END),0) net_pnl
+          FROM paper_trades""").fetchone())
+    closed=int(stats.get("closed") or 0); wins=int(stats.get("wins") or 0)
+    stats["win_rate_pct"]=round(wins*100/closed,2) if closed else None
+    stats["total_records"]=total
+    return {"trades":rows,"stats":stats,"paper_only":True}
+
+@app.post("/api/paper-trades/evaluate")
+def evaluate_paper_trades():
+    with connect() as conn:
+        tick=conn.execute("SELECT price,trade_time_ms FROM market_ticks ORDER BY id DESC LIMIT 1").fetchone()
+        if not tick:
+            return {"evaluated":0,"message":"No live market tick available"}
+        price=float(tick["price"]); now=datetime.now(timezone.utc).isoformat()
+        rows=conn.execute("SELECT * FROM paper_trades WHERE status='OPEN'").fetchall()
+        closed=0
+        for trade in rows:
+            direction=trade["direction"]
+            reason=None
+            if direction=="LONG":
+                if price>=trade["take_profit"]: reason="TP"
+                elif price<=trade["stop_loss"]: reason="SL"
+            else:
+                if price<=trade["take_profit"]: reason="TP"
+                elif price>=trade["stop_loss"]: reason="SL"
+            if reason:
+                entry=float(trade["entry_price"]); qty=float(trade["quantity"])
+                gross=((price-entry)*qty) if direction=="LONG" else ((entry-price)*qty)
+                # Illustrative 0.1% fee per side; configurable only by editing backend code.
+                fees=(entry*qty+price*qty)*0.001
+                conn.execute("""UPDATE paper_trades SET status='CLOSED',exit_price=?,exit_reason=?,closed_at=?,
+                    pnl_gross=?,fees=?,pnl_net=? WHERE id=?""",
+                    (price,reason,now,gross,fees,gross-fees,trade["id"]))
+                closed+=1
+    return {"evaluated":len(rows),"closed":closed,"last_price":price,"checked_at":now,"paper_only":True}
 
 @app.get("/api/candles")
 def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
