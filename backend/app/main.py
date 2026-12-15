@@ -21,10 +21,11 @@ WEB_DIR = os.path.join(BASE, "backend", "web")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    try:
-        await backfill_candles(int(os.getenv("HISTORICAL_DAYS", "30")))
-    except Exception as exc:
-        upsert_feed_status("recent_1m_candles", "disconnected", error=str(exc)[:500])
+    for interval in ("1m", "1h", "1d"):
+        try:
+            await backfill_candles(interval=interval)
+        except Exception as exc:
+            upsert_feed_status(f"recent_{interval}_candles", "disconnected", error=str(exc)[:500])
     tasks = [
         asyncio.create_task(market_stream(), name="market-stream"),
         asyncio.create_task(news_loop(), name="news-collector"),
@@ -37,13 +38,13 @@ async def lifespan(app: FastAPI):
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
-app = FastAPI(title="BTC Research Intelligence", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="BTC Research Intelligence", version="0.3.0", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
     with connect() as conn:
         feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status ORDER BY feed_name").fetchall()]
-    return {"service": "btc-research", "server_time": datetime.now(timezone.utc).isoformat(), "feeds": feeds}
+    return {"service": "btc-research", "market_data_provider": "Kraken Spot public market data", "server_time": datetime.now(timezone.utc).isoformat(), "feeds": feeds}
 
 @app.get("/api/summary")
 def summary():
@@ -57,7 +58,8 @@ def summary():
         feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status ORDER BY feed_name").fetchall()]
         history_jobs = [dict(r) for r in conn.execute("SELECT interval,status,rows_saved,updated_at,last_error FROM backfill_progress ORDER BY interval").fetchall()]
     return {
-        "symbol": "BTCUSDT",
+        "symbol": "BTC/USD",
+        "market_data_provider": "Kraken Spot",
         "latest_tick": dict(tick) if tick else None,
         "candle_counts": candle_counts,
         "news_count": news_count,
@@ -76,7 +78,7 @@ def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
         return {"error": "Unsupported interval", "allowed": sorted(allowed)}
     with connect() as conn:
         rows = conn.execute(
-            "SELECT open_time_ms,open,high,low,close,volume FROM candles WHERE symbol='BTCUSDT' AND interval=? ORDER BY open_time_ms DESC LIMIT ?",
+            "SELECT open_time_ms,open,high,low,close,volume FROM candles WHERE symbol='BTCUSD' AND interval=? ORDER BY open_time_ms DESC LIMIT ?",
             (interval, limit),
         ).fetchall()
     return {"interval": interval, "candles": [dict(r) for r in reversed(rows)]}
