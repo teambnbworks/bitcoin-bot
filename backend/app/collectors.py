@@ -15,7 +15,7 @@ from .db import connect, upsert_feed_status
 
 # Kraken public spot market data. Internal symbol is BTCUSD (not a USDT quote).
 SYMBOL = "BTCUSD"
-PAIR = os.getenv("KRAKEN_PAIR", "XBT/USD")
+PAIR = os.getenv("KRAKEN_PAIR", "BTC/USD")
 REST = os.getenv("KRAKEN_REST_BASE", "https://api.kraken.com")
 WS_URL = os.getenv("KRAKEN_WS_URL", "wss://ws.kraken.com/v2")
 INTERVALS = {"1m": 1, "5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440}
