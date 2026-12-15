@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS market_ticks (
     symbol TEXT NOT NULL,
     price REAL NOT NULL,
     quantity REAL,
+    side TEXT NOT NULL DEFAULT 'unknown',
     trade_time_ms INTEGER NOT NULL,
     received_at TEXT NOT NULL
 );
@@ -111,6 +112,9 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
         # Safe additive migrations for databases created by earlier commits.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_items)")}
+        tick_columns = {row["name"] for row in conn.execute("PRAGMA table_info(market_ticks)")}
+        if "side" not in tick_columns:
+            conn.execute("ALTER TABLE market_ticks ADD COLUMN side TEXT NOT NULL DEFAULT 'unknown'")
         if "sentiment_label" not in columns:
             conn.execute("ALTER TABLE news_items ADD COLUMN sentiment_label TEXT NOT NULL DEFAULT 'unclassified'")
 
