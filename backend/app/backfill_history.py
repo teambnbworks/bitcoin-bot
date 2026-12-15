@@ -6,6 +6,9 @@ import os
 from datetime import datetime, timezone
 
 import httpx
+from dotenv import load_dotenv
+
+load_dotenv("backend/.env")
 
 from .db import connect, init_db, upsert_feed_status
 
