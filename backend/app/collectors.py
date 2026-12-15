@@ -94,8 +94,9 @@ async def market_stream():
                         received = utc_now()
                         with connect() as conn:
                             conn.execute(
-                                "INSERT INTO market_ticks(symbol,price,quantity,trade_time_ms,received_at) VALUES(?,?,?,?,?)",
-                                (SYMBOL, float(trade["price"]), float(trade.get("qty", 0)), trade_ms, received),
+                                "INSERT INTO market_ticks(symbol,price,quantity,side,trade_time_ms,received_at) VALUES(?,?,?,?,?,?)",
+                                (SYMBOL, float(trade["price"]), float(trade.get("qty", 0)),
+                                 trade.get("side", "unknown"), trade_ms, received),
                             )
                         upsert_feed_status("market_stream", "connected", received)
         except asyncio.CancelledError:
