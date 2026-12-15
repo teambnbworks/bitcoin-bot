@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC Research Intelligence</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#080b12;color:#e8edf7}
+*{box-sizing:border-box}body{margin:0;padding:28px;background:radial-gradient(circle at 20% 0%,#15233a 0,transparent 35%),#080b12}
+main{max-width:1180px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font-size:clamp(25px,4vw,38px);margin:0}.muted{color:#91a0b8}.pill{border:1px solid #285d48;color:#71dfaa;border-radius:99px;padding:7px 12px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:24px 0}
+.card{background:#111827;border:1px solid #253249;border-radius:16px;padding:18px;min-height:105px}
+.label{font-size:12px;color:#91a0b8;text-transform:uppercase;letter-spacing:.08em}.value{font-size:25px;font-weight:700;margin-top:12px;overflow-wrap:anywhere}
+section{background:#111827;border:1px solid #253249;border-radius:16px;padding:20px;margin:14px 0}
+h2{font-size:17px;margin:0 0 14px}.news{padding:12px 0;border-top:1px solid #263247}.news a{color:#dbeafe;text-decoration:none}.news small{display:block;color:#91a0b8;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px;border-bottom:1px solid #263247}th{color:#91a0b8}
+@media(max-width:600px){body{padding:16px}section{padding:14px}}
+</style></head>
+<body><main>
+<div class="top"><div><div class="muted">BITCOIN-ONLY MARKET RESEARCH</div><h1>BTC Intelligence Terminal</h1></div><span class="pill" id="connection">CONNECTING</span></div>
+<div class="grid">
+<div class="card"><div class="label">BTC / USDT last trade</div><div class="value" id="price">—</div></div>
+<div class="card"><div class="label">Last exchange event</div><div class="value" id="event" style="font-size:15px">—</div></div>
+<div class="card"><div class="label">Stored historical candles</div><div class="value" id="candles">—</div></div>
+<div class="card"><div class="label">Stored live ticks</div><div class="value" id="ticks">—</div></div>
+</div>
+<section><h2>Data feed health</h2><div id="feeds" class="muted">Waiting for backend…</div></section>
+<section><h2>Latest collected news</h2><div id="news" class="muted">Waiting for news collector…</div></section>
+<section><h2>Research integrity</h2><p class="muted">This prototype displays collected public data. News sentiment is a simple keyword baseline, not a validated predictive model. No live trading or actionable trade calls are provided. Disconnected or stale feeds must be treated as unavailable.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function fmtTime(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString()}
+function render(d){
+ const t=d.latest_tick;
+ $("price").textContent=t?"$"+Number(t.price).toLocaleString(undefined,{maximumFractionDigits:2}):"—";
+ $("event").textContent=t?fmtTime(t.received_at):"No market event yet";
+ $("candles").textContent=Number(d.candle_count||0).toLocaleString();
+ $("ticks").textContent=Number(d.tick_count||0).toLocaleString();
+ $("connection").textContent=t?"DATA RECEIVED":"WAITING FOR DATA";
+ $("feeds").innerHTML=(d.feeds||[]).map(f=>"<div>"+f.feed_name+": <b>"+f.status+"</b> · "+fmtTime(f.last_event_at)+"</div>").join("")||"No feed status yet";
+ $("news").innerHTML=(d.news||[]).map(n=>'<div class="news"><a href="'+n.url+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(n.title)+'</a><small>'+escapeHtml(n.source)+' · '+fmtTime(n.published_at)+' · '+escapeHtml(n.sentiment_label)+'</small></div>').join("")||"No news collected yet";
+}
+function escapeHtml(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
+refresh();setInterval(refresh,5000);
+</script></body></html>
