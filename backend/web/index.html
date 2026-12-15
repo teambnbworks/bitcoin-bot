@@ -13,7 +13,7 @@ h1{font-size:clamp(25px,4vw,38px);margin:0}.muted{color:#91a0b8}.pill{border:1px
 .label{font-size:12px;color:#91a0b8;text-transform:uppercase;letter-spacing:.08em}.value{font-size:25px;font-weight:700;margin-top:12px;overflow-wrap:anywhere}
 section{background:#111827;border:1px solid #253249;border-radius:16px;padding:20px;margin:14px 0}
 h2{font-size:17px;margin:0 0 14px}.news{padding:12px 0;border-top:1px solid #263247}.news a{color:#dbeafe;text-decoration:none}.news small{display:block;color:#91a0b8;margin-top:6px}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px;border-bottom:1px solid #263247}th{color:#91a0b8}
+canvas{width:100%;height:280px;display:block}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px;border-bottom:1px solid #263247}th{color:#91a0b8}
 @media(max-width:600px){body{padding:16px}section{padding:14px}}
 </style></head>
 <body><main>
@@ -24,6 +24,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div class="card"><div class="label">Stored historical candles</div><div class="value" id="candles">—</div></div>
 <div class="card"><div class="label">Stored live ticks</div><div class="value" id="ticks">—</div></div>
 </div>
+<section><h2>BTC historical price · 1-minute candles</h2><canvas id="chart" width="1100" height="280"></canvas><div class="muted" id="chartNote">Loading historical candles…</div></section>
 <section><h2>Data feed health</h2><div id="feeds" class="muted">Waiting for backend…</div></section>
 <section><h2>Latest collected news</h2><div id="news" class="muted">Waiting for news collector…</div></section>
 <section><h2>Research integrity</h2><p class="muted">This prototype displays collected public data. News sentiment is a simple keyword baseline, not a validated predictive model. No live trading or actionable trade calls are provided. Disconnected or stale feeds must be treated as unavailable.</p></section>
@@ -31,17 +32,33 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <script>
 const $=id=>document.getElementById(id);
 function fmtTime(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString()}
+function escapeHtml(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function render(d){
  const t=d.latest_tick;
  $("price").textContent=t?"$"+Number(t.price).toLocaleString(undefined,{maximumFractionDigits:2}):"—";
  $("event").textContent=t?fmtTime(t.received_at):"No market event yet";
  $("candles").textContent=Number(d.candle_count||0).toLocaleString();
  $("ticks").textContent=Number(d.tick_count||0).toLocaleString();
- $("connection").textContent=t?"DATA RECEIVED":"WAITING FOR DATA";
- $("feeds").innerHTML=(d.feeds||[]).map(f=>"<div>"+f.feed_name+": <b>"+f.status+"</b> · "+fmtTime(f.last_event_at)+"</div>").join("")||"No feed status yet";
- $("news").innerHTML=(d.news||[]).map(n=>'<div class="news"><a href="'+n.url+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(n.title)+'</a><small>'+escapeHtml(n.source)+' · '+fmtTime(n.published_at)+' · '+escapeHtml(n.sentiment_label)+'</small></div>').join("")||"No news collected yet";
+ const age=t?Date.now()-new Date(t.received_at).getTime():Infinity;
+ $("connection").textContent=age<15000?"LIVE DATA RECEIVED":"WAITING / STALE DATA";
+ $("connection").style.color=age<15000?"#71dfaa":"#fbbf24";
+ $("feeds").innerHTML=(d.feeds||[]).map(f=>"<div>"+escapeHtml(f.feed_name)+": <b>"+escapeHtml(f.status)+"</b> · "+fmtTime(f.last_event_at)+(f.last_error?" · "+escapeHtml(f.last_error):"")+"</div>").join("")||"No feed status yet";
+ $("news").innerHTML=(d.news||[]).map(n=>'<div class="news"><a href="'+encodeURI(n.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(n.title)+'</a><small>'+escapeHtml(n.source)+' · '+fmtTime(n.published_at)+' · '+escapeHtml(n.sentiment_label)+'</small></div>').join("")||"No news collected yet";
 }
-function escapeHtml(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function drawChart(){
+ try{
+  const r=await fetch("/api/candles?limit=300");if(!r.ok)throw Error(r.status);
+  const data=(await r.json()).candles;const c=$("chart"),ctx=c.getContext("2d"),w=c.width,h=c.height;
+  ctx.clearRect(0,0,w,h);
+  if(!data.length){$("chartNote").textContent="No candles available yet.";return}
+  const vals=data.map(x=>Number(x.close)),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*.12||1;
+  ctx.strokeStyle="#263247";ctx.lineWidth=1;
+  for(let i=0;i<5;i++){const y=20+i*(h-40)/4;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
+  ctx.strokeStyle="#66b6ff";ctx.lineWidth=2;ctx.beginPath();
+  vals.forEach((v,i)=>{const x= i*(w-20)/Math.max(1,vals.length-1)+10;const y=h-20-((v-(min-pad))/(max-min+2*pad))*(h-40);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});
+  ctx.stroke();$("chartNote").textContent=data.length+" stored one-minute candles · "+fmtTime(new Date(data[data.length-1].open_time_ms).toISOString());
+ }catch(e){$("chartNote").textContent="Historical chart unavailable: "+e.message}
+}
 async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
-refresh();setInterval(refresh,5000);
+refresh();drawChart();setInterval(refresh,5000);setInterval(drawChart,30000);
 </script></body></html>
