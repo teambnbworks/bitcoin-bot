@@ -113,6 +113,30 @@ def trade_flow(window: int = Query(5, ge=1, le=60)):
         "buy_notional_usd":float(row["buy_notional"]),"sell_notional_usd":float(row["sell_notional"]),
         "basis":"Kraken-reported aggressor side of executed spot trades; not trader positioning or a price forecast"}
 
+
+@app.get("/api/orderbook")
+def order_book(depth: int = Query(10, ge=1, le=25)):
+    """Return current Kraken spot bid/ask depth; these are resting orders, not executions."""
+    with connect() as conn:
+        bids = conn.execute(
+            "SELECT price,quantity,updated_at FROM order_book_levels WHERE side='bid' ORDER BY price DESC LIMIT ?",
+            (depth,),
+        ).fetchall()
+        asks = conn.execute(
+            "SELECT price,quantity,updated_at FROM order_book_levels WHERE side='ask' ORDER BY price ASC LIMIT ?",
+            (depth,),
+        ).fetchall()
+    bid_rows=[dict(r) for r in bids]; ask_rows=[dict(r) for r in asks]
+    bid_depth=sum(float(r["quantity"]) for r in bid_rows)
+    ask_depth=sum(float(r["quantity"]) for r in ask_rows)
+    total=bid_depth+ask_depth
+    return {"provider":"Kraken Spot","bids":bid_rows,"asks":ask_rows,
+        "bid_depth_btc":bid_depth,"ask_depth_btc":ask_depth,
+        "bid_depth_pct":round(100*bid_depth/total,2) if total else None,
+        "ask_depth_pct":round(100*ask_depth/total,2) if total else None,
+        "updated_at":max([r["updated_at"] for r in bid_rows+ask_rows],default=None),
+        "basis":"Resting spot limit orders in the visible book; not executed trades or trader long/short positions"}
+
 @app.get("/api/candles")
 def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
     allowed = {"1m", "5m", "15m", "1h", "4h", "1d"}
