@@ -79,6 +79,17 @@ def summary():
         "server_time": datetime.now(timezone.utc).isoformat(),
     }
 
+@app.get("/api/trades")
+def trades(limit: int = Query(100, ge=1, le=500)):
+    """Return the latest real executed BTC/USD prints received from Kraken."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id,symbol,price,quantity,trade_time_ms,received_at
+               FROM market_ticks ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return {"symbol": "BTC/USD", "provider": "Kraken Spot", "trades": [dict(r) for r in rows]}
+
 @app.get("/api/candles")
 def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
     allowed = {"1m", "5m", "15m", "1h", "4h", "1d"}
