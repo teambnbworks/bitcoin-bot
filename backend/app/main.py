@@ -22,20 +22,22 @@ WEB_DIR = os.path.join(BASE, "backend", "web")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    for interval in ("1m", "1h", "1d"):
-        try:
-            saved = await backfill_candles(interval=interval)
-            with connect() as conn:
-                conn.execute(
-                    """INSERT INTO backfill_progress(symbol,interval,next_start_ms,updated_at,rows_saved,status,last_error)
-                       VALUES('BTCUSD',?,0,?,?,'complete',NULL)
-                       ON CONFLICT(symbol,interval) DO UPDATE SET updated_at=excluded.updated_at,
-                       rows_saved=excluded.rows_saved,status='complete',last_error=NULL""",
-                    (interval, datetime.now(timezone.utc).isoformat(), saved),
-                )
-        except Exception as exc:
-            upsert_feed_status(f"recent_{interval}_candles", "disconnected", error=str(exc)[:500])
+    async def startup_backfill():
+        for interval in ("1m", "1h", "1d"):
+            try:
+                saved = await backfill_candles(interval=interval)
+                with connect() as conn:
+                    conn.execute(
+                        """INSERT INTO backfill_progress(symbol,interval,next_start_ms,updated_at,rows_saved,status,last_error)
+                           VALUES('BTCUSD',?,0,?,?,'complete',NULL)
+                           ON CONFLICT(symbol,interval) DO UPDATE SET updated_at=excluded.updated_at,
+                           rows_saved=excluded.rows_saved,status='complete',last_error=NULL""",
+                        (interval, datetime.now(timezone.utc).isoformat(), saved),
+                    )
+            except Exception as exc:
+                upsert_feed_status(f"recent_{interval}_candles", "disconnected", error=str(exc)[:500])
     tasks = [
+        asyncio.create_task(startup_backfill(), name="startup-backfill"),
         asyncio.create_task(market_stream(), name="market-stream"),
         asyncio.create_task(news_loop(), name="news-collector"),
         asyncio.create_task(context_candle_loop(), name="context-candle-refresh"),
