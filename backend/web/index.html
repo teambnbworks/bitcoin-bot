@@ -27,7 +27,7 @@ select{background:#0b1220;color:#e8edf7;border:1px solid #34445e;border-radius:8
 <div class="card"><div class="label">Stored market candles</div><div class="value" id="candles">—</div></div>
 <div class="card"><div class="label">Collected news / events</div><div class="value" id="knowledge">—</div></div>
 </div>
-<section><h2>Live executed buy / sell volume</h2><div class="grid"><div class="card"><div class="label">Aggressive buy volume</div><div class="value" id="buyPct">—</div><div class="muted" id="buyVol">— BTC</div></div><div class="card"><div class="label">Aggressive sell volume</div><div class="value" id="sellPct">—</div><div class="muted" id="sellVol">— BTC</div></div><div class="card"><div class="label">Executed prints</div><div class="value" id="flowCount">—</div><div class="muted" id="flowWindow">Rolling 5-minute window</div></div></div><p class="muted" id="flowBasis">Buy/sell means Kraken-reported aggressor side of executed spot trades, not trader positioning.</p></section>\n<section><div class="row"><h2>Live executed trades</h2><span class="tag" id="tradeStatus">Waiting for exchange prints…</span></div><div class="muted" style="margin-bottom:10px">Public Kraken BTC/USD market executions · newest first</div><div style="overflow-x:auto"><table><thead><tr><th>Exchange time</th><th>Aggressor</th><th>Price (USD)</th><th>Quantity (BTC)</th><th>Notional (USD)</th></tr></thead><tbody id="trades"><tr><td colspan="5" class="muted">Waiting for live trades…</td></tr></tbody></table></div></section>
+<section><h2>Live executed buy / sell volume</h2><div class="grid"><div class="card"><div class="label">Aggressive buy volume</div><div class="value" id="buyPct">—</div><div class="muted" id="buyVol">— BTC</div></div><div class="card"><div class="label">Aggressive sell volume</div><div class="value" id="sellPct">—</div><div class="muted" id="sellVol">— BTC</div></div><div class="card"><div class="label">Executed prints</div><div class="value" id="flowCount">—</div><div class="muted" id="flowWindow">Rolling 5-minute window</div></div></div><p class="muted" id="flowBasis">Buy/sell means Kraken-reported aggressor side of executed spot trades, not trader positioning.</p></section>\n<section><div class="row"><h2>Live order book · BTC/USD</h2><span class="tag" id="bookUpdated">Waiting for book snapshot…</span></div><div class="grid"><div class="card"><div class="label">Visible bid depth</div><div class="value" id="bidDepth">—</div><div class="muted" id="bidShare">—</div></div><div class="card"><div class="label">Visible ask depth</div><div class="value" id="askDepth">—</div><div class="muted" id="askShare">—</div></div></div><div class="grid"><div><h3 style="font-size:14px">Bids · buyers waiting</h3><div style="overflow-x:auto"><table><thead><tr><th>Price</th><th>BTC</th></tr></thead><tbody id="bids"><tr><td colspan="2">Waiting…</td></tr></tbody></table></div></div><div><h3 style="font-size:14px">Asks · sellers waiting</h3><div style="overflow-x:auto"><table><thead><tr><th>Price</th><th>BTC</th></tr></thead><tbody id="asks"><tr><td colspan="2">Waiting…</td></tr></tbody></table></div></div></div><p class="muted">Order-book depth shows visible resting orders, not completed trades or confirmed long/short positions.</p></section>\n<section><div class="row"><h2>Live executed trades</h2><span class="tag" id="tradeStatus">Waiting for exchange prints…</span></div><div class="muted" style="margin-bottom:10px">Public Kraken BTC/USD market executions · newest first</div><div style="overflow-x:auto"><table><thead><tr><th>Exchange time</th><th>Aggressor</th><th>Price (USD)</th><th>Quantity (BTC)</th><th>Notional (USD)</th></tr></thead><tbody id="trades"><tr><td colspan="5" class="muted">Waiting for live trades…</td></tr></tbody></table></div></section>
 <section><div class="row"><h2>BTC historical price</h2><select id="interval"><option value="1m">1 minute</option><option value="1h">1 hour</option><option value="1d">1 day</option></select></div><canvas id="chart" width="1100" height="280"></canvas><div class="muted" id="chartNote">Loading historical candles…</div></section>
 <section><h2>Historical backfill progress</h2><div id="historyJobs" class="muted">No backfill job recorded. Run the historical importer from the backend environment.</div></section>
 <section><h2>Data feed health</h2><div id="feeds" class="muted">Waiting for backend…</div></section>
@@ -71,6 +71,19 @@ async function refreshFlow(){
   $("flowCount").textContent=Number(d.trade_count).toLocaleString();
   $("flowWindow").textContent="Rolling "+d.window_minutes+"-minute window";
  }catch(e){$("flowBasis").textContent="Buy/sell volume temporarily unavailable: "+e.message}
+}
+async function refreshBook(){
+ try{
+  const r=await fetch("/api/orderbook?depth=10");if(!r.ok)throw Error(r.status);
+  const d=await r.json();
+  $("bidDepth").textContent=Number(d.bid_depth_btc).toFixed(4)+" BTC";
+  $("askDepth").textContent=Number(d.ask_depth_btc).toFixed(4)+" BTC";
+  $("bidShare").textContent=d.bid_depth_pct===null?"—":d.bid_depth_pct+"% of visible depth";
+  $("askShare").textContent=d.ask_depth_pct===null?"—":d.ask_depth_pct+"% of visible depth";
+  $("bids").innerHTML=(d.bids||[]).map(x=>"<tr><td>$"+Number(x.price).toLocaleString()+"</td><td>"+Number(x.quantity).toFixed(6)+"</td></tr>").join("")||'<tr><td colspan="2">No bid levels yet</td></tr>';
+  $("asks").innerHTML=(d.asks||[]).map(x=>"<tr><td>$"+Number(x.price).toLocaleString()+"</td><td>"+Number(x.quantity).toFixed(6)+"</td></tr>").join("")||'<tr><td colspan="2">No ask levels yet</td></tr>';
+  $("bookUpdated").textContent=d.updated_at?"Updated "+fmtTime(d.updated_at):"Waiting for book snapshot";
+ }catch(e){$("bookUpdated").textContent="Order book unavailable: "+e.message}
 }
 async function refreshTrades(){
  try{
@@ -118,5 +131,5 @@ async function refreshDossier(){
 }
 async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
 $("interval").addEventListener("change",drawChart);
-refresh();refreshTrades();refreshFlow();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(refreshTrades,2000);setInterval(refreshFlow,2000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
+refresh();refreshTrades();refreshFlow();refreshBook();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(refreshTrades,2000);setInterval(refreshFlow,2000);setInterval(refreshBook,2000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
 </script></body></html>
