@@ -186,3 +186,71 @@ async def context_candle_loop():
             except Exception as exc:
                 upsert_feed_status(f"recent_{interval}_candles", "disconnected", error=str(exc)[:500])
         await asyncio.sleep(60)
+
+
+def _gdelt_datetime(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).isoformat()
+    except Exception:
+        return None
+
+async def collect_gdelt_once(timespan: str = "1d") -> int:
+    """Collect a rolling window of global Bitcoin coverage from the free GDELT DOC API."""
+    endpoint = "https://api.gdeltproject.org/api/v2/doc/doc"
+    params = {
+        "query": os.getenv("GDELT_QUERY", "(bitcoin OR BTC OR cryptocurrency)"),
+        "mode": "ArtList",
+        "format": "json",
+        "maxrecords": 250,
+        "timespan": timespan,
+        "sort": "DateDesc",
+    }
+    saved = 0
+    try:
+        async with httpx.AsyncClient(timeout=45, headers={"User-Agent": "BTCResearchDashboard/0.2"}) as client:
+            response = await client.get(endpoint, params=params)
+            response.raise_for_status()
+            payload = response.json()
+        articles = payload.get("articles", []) if isinstance(payload, dict) else []
+        for article in articles:
+            title = (article.get("title") or "").strip()
+            url = (article.get("url") or "").strip()
+            if not title or not url:
+                continue
+            domain = (article.get("domain") or urlparse(url).netloc).strip()
+            source = f"gdelt:{domain}"
+            published_at = _gdelt_datetime(article.get("seendate"))
+            fetched_at = utc_now()
+            summary = ""
+            sentiment = _sentiment(title, summary)
+            category, relevance, severity, keywords = _classify_event(title, summary)
+            with connect() as conn:
+                cur = conn.execute(
+                    """INSERT OR IGNORE INTO news_items(source,title,url,published_at,fetched_at,summary,sentiment_label)
+                       VALUES(?,?,?,?,?,?,?)""",
+                    (source, title, url, published_at, fetched_at, summary, sentiment),
+                )
+                saved += cur.rowcount
+                row = conn.execute("SELECT id FROM news_items WHERE url=?", (url,)).fetchone()
+                if row and category != "general" and relevance >= 25:
+                    conn.execute(
+                        """INSERT OR IGNORE INTO global_events
+                           (news_id,category,title,source,url,published_at,detected_at,relevance_score,severity,keywords)
+                           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (row["id"], category, title, source, url, published_at, fetched_at, relevance, severity, keywords),
+                    )
+        upsert_feed_status("news:gdelt", "connected", utc_now())
+        return saved
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        upsert_feed_status("news:gdelt", "disconnected", error=str(exc)[:500])
+        return 0
+
+async def gdelt_loop():
+    interval = int(os.getenv("GDELT_POLL_SECONDS", "300"))
+    while True:
+        await collect_gdelt_once(timespan="1d")
+        await asyncio.sleep(max(60, interval))
