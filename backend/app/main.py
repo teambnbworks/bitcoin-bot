@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -110,6 +111,15 @@ def history_progress():
     with connect() as conn:
         rows = conn.execute("SELECT * FROM backfill_progress ORDER BY interval").fetchall()
     return {"jobs": [dict(r) for r in rows]}
+
+@app.get("/api/dossier")
+def dossier():
+    path = os.path.join(BASE, "data", "btc_deep_research_dossier_2026-12-15.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {"error": "Research dossier is not available"}
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
