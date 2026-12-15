@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
 from fastapi.responses import HTMLResponse
 
 load_dotenv("backend/.env")
@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     try:
         await backfill_candles(int(os.getenv("HISTORICAL_DAYS", "30")))
     except Exception as exc:
-        upsert_feed_status("historical_candles", "disconnected", error=str(exc)[:500])
+        upsert_feed_status("recent_1m_candles", "disconnected", error=str(exc)[:500])
     tasks = [
         asyncio.create_task(market_stream(), name="market-stream"),
         asyncio.create_task(news_loop(), name="news-collector"),
@@ -34,41 +34,80 @@ async def lifespan(app: FastAPI):
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
-app = FastAPI(title="BTC Research Intelligence", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="BTC Research Intelligence", version="0.2.0", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
     with connect() as conn:
-        feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status").fetchall()]
+        feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status ORDER BY feed_name").fetchall()]
     return {"service": "btc-research", "server_time": datetime.now(timezone.utc).isoformat(), "feeds": feeds}
 
 @app.get("/api/summary")
 def summary():
     with connect() as conn:
         tick = conn.execute("SELECT * FROM market_ticks ORDER BY id DESC LIMIT 1").fetchone()
-        candle_count = conn.execute("SELECT COUNT(*) n FROM candles").fetchone()["n"]
-        news = [dict(r) for r in conn.execute("SELECT source,title,url,published_at,fetched_at,sentiment_label FROM news_items ORDER BY id DESC LIMIT 20")]
+        candle_counts = [dict(r) for r in conn.execute("SELECT interval,COUNT(*) AS rows FROM candles GROUP BY interval ORDER BY interval").fetchall()]
+        news_count = conn.execute("SELECT COUNT(*) n FROM news_items").fetchone()["n"]
+        event_count = conn.execute("SELECT COUNT(*) n FROM global_events").fetchone()["n"]
+        news = [dict(r) for r in conn.execute("SELECT source,title,url,published_at,fetched_at,sentiment_label FROM news_items ORDER BY COALESCE(published_at,fetched_at) DESC LIMIT 20")]
         tick_count = conn.execute("SELECT COUNT(*) n FROM market_ticks").fetchone()["n"]
         feeds = [dict(r) for r in conn.execute("SELECT * FROM feed_status ORDER BY feed_name").fetchall()]
+        history_jobs = [dict(r) for r in conn.execute("SELECT interval,status,rows_saved,updated_at,last_error FROM backfill_progress ORDER BY interval").fetchall()]
     return {
         "symbol": "BTCUSDT",
         "latest_tick": dict(tick) if tick else None,
-        "candle_count": candle_count,
+        "candle_counts": candle_counts,
+        "news_count": news_count,
+        "event_count": event_count,
         "tick_count": tick_count,
         "news": news,
         "feeds": feeds,
+        "history_jobs": history_jobs,
         "server_time": datetime.now(timezone.utc).isoformat(),
     }
 
 @app.get("/api/candles")
-def candles(limit: int = 300):
-    limit = max(1, min(limit, 1000))
+def candles(interval: str = "1m", limit: int = Query(300, ge=1, le=1000)):
+    allowed = {"1m", "5m", "15m", "1h", "4h", "1d"}
+    if interval not in allowed:
+        return {"error": "Unsupported interval", "allowed": sorted(allowed)}
     with connect() as conn:
         rows = conn.execute(
-            "SELECT open_time_ms,open,high,low,close,volume FROM candles WHERE symbol='BTCUSDT' AND interval='1m' ORDER BY open_time_ms DESC LIMIT ?",
-            (limit,),
+            "SELECT open_time_ms,open,high,low,close,volume FROM candles WHERE symbol='BTCUSDT' AND interval=? ORDER BY open_time_ms DESC LIMIT ?",
+            (interval, limit),
         ).fetchall()
-    return {"candles": [dict(r) for r in reversed(rows)]}
+    return {"interval": interval, "candles": [dict(r) for r in reversed(rows)]}
+
+@app.get("/api/news")
+def news(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) n FROM news_items").fetchone()["n"]
+        rows = conn.execute(
+            "SELECT id,source,title,url,published_at,fetched_at,summary,sentiment_label FROM news_items ORDER BY COALESCE(published_at,fetched_at) DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+    return {"total": total, "items": [dict(r) for r in rows]}
+
+@app.get("/api/events")
+def events(limit: int = Query(50, ge=1, le=200), category: str | None = None):
+    with connect() as conn:
+        if category:
+            rows = conn.execute(
+                "SELECT * FROM global_events WHERE category=? ORDER BY COALESCE(published_at,detected_at) DESC LIMIT ?",
+                (category, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM global_events ORDER BY COALESCE(published_at,detected_at) DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+    return {"events": [dict(r) for r in rows]}
+
+@app.get("/api/history-progress")
+def history_progress():
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM backfill_progress ORDER BY interval").fetchall()
+    return {"jobs": [dict(r) for r in rows]}
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
