@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+from contextlib import contextmanager
+
+DB_PATH = Path(os.getenv("DATABASE_PATH", "./data/bitcoin_research.db"))
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS market_ticks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    price REAL NOT NULL,
+    quantity REAL,
+    trade_time_ms INTEGER NOT NULL,
+    received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ticks_time ON market_ticks(trade_time_ms);
+
+CREATE TABLE IF NOT EXISTS candles (
+    symbol TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    open_time_ms INTEGER NOT NULL,
+    open REAL NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
+    close REAL NOT NULL,
+    volume REAL NOT NULL,
+    close_time_ms INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT 'binance',
+    PRIMARY KEY(symbol, interval, open_time_ms)
+);
+CREATE INDEX IF NOT EXISTS idx_candles_time ON candles(open_time_ms);
+
+CREATE TABLE IF NOT EXISTS news_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    published_at TEXT,
+    fetched_at TEXT NOT NULL,
+    summary TEXT,
+    sentiment_label TEXT NOT NULL DEFAULT 'unclassified'
+);
+CREATE INDEX IF NOT EXISTS idx_news_published ON news_items(published_at);
+
+CREATE TABLE IF NOT EXISTS research_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    horizon_minutes INTEGER NOT NULL,
+    reference_price REAL NOT NULL,
+    research_label TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    evaluated_at TEXT,
+    observed_price REAL,
+    price_change_pct REAL
+);
+
+CREATE TABLE IF NOT EXISTS feed_status (
+    feed_name TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    last_event_at TEXT,
+    last_error TEXT
+);
+"""
+
+@contextmanager
+def connect():
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+def init_db() -> None:
+    with connect() as conn:
+        conn.executescript(SCHEMA)
+
+def upsert_feed_status(name: str, status: str, last_event_at: str | None = None, error: str | None = None):
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO feed_status(feed_name,status,last_event_at,last_error)
+               VALUES(?,?,?,?)
+               ON CONFLICT(feed_name) DO UPDATE SET
+               status=excluded.status,last_event_at=excluded.last_event_at,last_error=excluded.last_error""",
+            (name, status, last_event_at, error),
+        )
