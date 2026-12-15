@@ -1,0 +1,79 @@
+{
+  "dataset_id": "btc-deep-research-dossier-2026-12-15",
+  "title": "Bitcoin deep research dossier",
+  "compiled_at": "2026-12-15",
+  "source_type": "user_supplied_research",
+  "verification_status": "unverified_pending_source_checks",
+  "important_note": "This is a structured archive of user-supplied research claims. Values are not treated as live market data, verified facts, causal findings, or instructions. Verify each claim against primary sources before promotion.",
+  "snapshot": {
+    "as_of": "2026-12-15 morning UTC (as stated by contributor)",
+    "price_usd_low": 43779,
+    "price_usd_high": 45736,
+    "claimed_ath_usd": 126000,
+    "claimed_ath_date": "2025-10-06",
+    "claimed_cycle_low_usd": 40800,
+    "claimed_cycle_low_date": "2026-12-05",
+    "status": "user_supplied_unverified"
+  },
+  "historical_eras": [
+    {"period":"2009-2010","theme":"Genesis block, first transaction and early price discovery","verification_status":"historical_reference_needs_validation"},
+    {"period":"2011","theme":"First major speculative bubble and deep drawdown","verification_status":"historical_reference_needs_validation"},
+    {"period":"2012-2013","theme":"First halving, early exchange adoption and rapid repricing","verification_status":"historical_reference_needs_validation"},
+    {"period":"2014-2015","theme":"Mt. Gox failure and prolonged bear market","verification_status":"historical_reference_needs_validation"},
+    {"period":"2016-2017","theme":"Second halving and retail/ICO cycle","verification_status":"historical_reference_needs_validation"},
+    {"period":"2018-2019","theme":"Crypto winter and subsequent recovery","verification_status":"historical_reference_needs_validation"},
+    {"period":"2020-2021","theme":"COVID liquidity shock, third halving and institutional adoption","verification_status":"historical_reference_needs_validation"},
+    {"period":"2022-2023","theme":"Terra, Celsius, 3AC and FTX contagion; recovery phase","verification_status":"historical_reference_needs_validation"},
+    {"period":"2024","theme":"US spot ETF launches and fourth halving","verification_status":"historical_reference_needs_validation"},
+    {"period":"2025-2026","theme":"Contributor-described rally, drawdown and macro/ETF stress","verification_status":"user_supplied_unverified"}
+  ],
+  "cycle_drawdowns": [
+    {"cycle":"2011","peak_usd":32,"trough_usd":2,"drawdown_pct":-93,"verification_status":"historical_reference_needs_validation"},
+    {"cycle":"2013-2015","peak_usd":1150,"trough_usd":160,"drawdown_pct":-86,"verification_status":"historical_reference_needs_validation"},
+    {"cycle":"2017-2018","peak_usd":19800,"trough_usd":3150,"drawdown_pct":-84,"verification_status":"historical_reference_needs_validation"},
+    {"cycle":"2021-2022","peak_usd":69000,"trough_usd":15500,"drawdown_pct":-77,"verification_status":"historical_reference_needs_validation"},
+    {"cycle":"2025-2026 (claimed, ongoing)","peak_usd":126000,"trough_usd":40800,"drawdown_pct":-68,"verification_status":"user_supplied_unverified"}
+  ],
+  "major_events": [
+    {"date":"2009-01-03","category":"protocol_history","event":"Bitcoin genesis block","verification_status":"historical_reference_needs_validation"},
+    {"date":"2012-11-28","category":"issuance","event":"First Bitcoin halving","verification_status":"historical_reference_needs_validation"},
+    {"date":"2016-07-09","category":"issuance","event":"Second Bitcoin halving","verification_status":"historical_reference_needs_validation"},
+    {"date":"2020-05-11","category":"issuance","event":"Third Bitcoin halving","verification_status":"historical_reference_needs_validation"},
+    {"date":"2021-11-10","category":"market_history","event":"2021 cycle high near 69000 USD","verification_status":"historical_reference_needs_validation"},
+    {"date":"2022-11-21","category":"market_history","event":"2022 cycle low near 15500 USD","verification_status":"historical_reference_needs_validation"},
+    {"date":"2024-01-10","category":"regulation","event":"US spot Bitcoin ETF approval milestone","verification_status":"historical_reference_needs_validation"},
+    {"date":"2024-04-20","category":"issuance","event":"Fourth Bitcoin halving","verification_status":"historical_reference_needs_validation"},
+    {"date":"2025-10-06","category":"market_history","event":"Contributor-reported all-time high near 126000 USD","verification_status":"user_supplied_unverified"},
+    {"date":"2026-12-05","category":"market_history","event":"Contributor-reported cycle low near 40800 USD","verification_status":"user_supplied_unverified"}
+  ],
+  "research_domains": [
+    {"name":"Exchange market data","fields":["spot trades","OHLCV candles","venue differences"],"preferred_sources":["exchange public market-data APIs"]},
+    {"name":"ETF flows","fields":["daily net flows","weekly aggregates","provider methodology"],"preferred_sources":["fund issuer disclosures","Farside Investors","SoSoValue"]},
+    {"name":"Macro","fields":["policy rates","inflation","employment","Treasury yields"],"preferred_sources":["Federal Reserve","BLS","US Treasury"]},
+    {"name":"On-chain","fields":["realized price","NUPL","holder behavior","network activity"],"preferred_sources":["Glassnode","CryptoQuant","public blockchain data"]},
+    {"name":"Derivatives","fields":["open interest","funding","liquidations","options implied volatility"],"preferred_sources":["exchange data","Deribit","CoinGlass"]},
+    {"name":"Mining","fields":["hashrate","difficulty","hashprice","miner economics"],"preferred_sources":["mempool.space","Hashrate Index","public mining data"]},
+    {"name":"Protocol security","fields":["Bitcoin Core releases","BIP status","post-quantum research"],"preferred_sources":["Bitcoin Core","Bitcoin BIPs","NIST"]},
+    {"name":"Corporate treasury","fields":["BTC holdings","average cost","debt and equity disclosures"],"preferred_sources":["SEC EDGAR","company filings"] }
+  ],
+  "truth_audit": {
+    "unverified_claims_count": 8,
+    "claims_requiring_primary_source_checks": [
+      "2026 price snapshot, claimed all-time high and cycle low",
+      "2026 Federal Reserve decisions and forward guidance",
+      "2026 spot ETF flow totals",
+      "December 2026 liquidation totals",
+      "reported exchange hack and corporate margin-call claims",
+      "reported old-wallet BTC movements and their interpretation",
+      "quantum-computing capability claims",
+      "analyst forecasts and subjective probability estimates"
+    ],
+    "handling_rules": [
+      "Never promote a single-source rumour to a verified event.",
+      "Keep the original source URL and publication timestamp for every ingested claim.",
+      "Separate reported correlation from demonstrated causation.",
+      "Keep contributor estimates separate from measured observations.",
+      "Do not treat this dossier as a live quote or use its scenario estimates as trade instructions."
+    ]
+  }
+}
