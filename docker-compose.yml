@@ -7,12 +7,12 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_PATH: /app/data/bitcoin_research.db
+      DATABASE_PATH: /app/persist/bitcoin_research.db
       HISTORICAL_DAYS: "30"
       NEWS_POLL_SECONDS: "120"
       GDELT_POLL_SECONDS: "300"
     volumes:
-      - btc_research_data:/app/data
+      - btc_research_data:/app/persist
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
       interval: 30s
