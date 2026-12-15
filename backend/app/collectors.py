@@ -27,11 +27,12 @@ NEWS_URLS = [u.strip() for u in os.getenv("NEWS_FEEDS", ",".join(DEFAULT_NEWS_FE
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-async def backfill_candles(days: int = 30) -> int:
-    """Fetch recent one-minute candles; full multi-year backfill is a separate resumable job."""
+async def backfill_candles(days: int = 30, interval: str | None = None) -> int:
+    """Refresh a bounded recent window; full multi-year backfill is a separate resumable job."""
+    selected_interval = interval or INTERVAL
     start = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
     inserted = 0
-    params = {"symbol": SYMBOL, "interval": INTERVAL, "startTime": start, "limit": 1000}
+    params = {"symbol": SYMBOL, "interval": selected_interval, "startTime": start, "limit": 1000}
     async with httpx.AsyncClient(timeout=30) as client:
         while True:
             response = await client.get(f"{REST}/api/v3/klines", params=params)
@@ -46,7 +47,7 @@ async def backfill_candles(days: int = 30) -> int:
                        ON CONFLICT(symbol,interval,open_time_ms) DO UPDATE SET
                        open=excluded.open,high=excluded.high,low=excluded.low,
                        close=excluded.close,volume=excluded.volume,close_time_ms=excluded.close_time_ms""",
-                    [(SYMBOL, INTERVAL, int(r[0]), float(r[1]), float(r[2]), float(r[3]),
+                    [(SYMBOL, selected_interval, int(r[0]), float(r[1]), float(r[2]), float(r[3]),
                       float(r[4]), float(r[5]), int(r[6])) for r in rows],
                 )
             inserted += len(rows)
@@ -54,7 +55,7 @@ async def backfill_candles(days: int = 30) -> int:
                 break
             params["startTime"] = int(rows[-1][0]) + 1
             await asyncio.sleep(0.2)
-    upsert_feed_status("recent_1m_candles", "connected", utc_now())
+    upsert_feed_status(f"recent_{selected_interval}_candles", "connected", utc_now())
     return inserted
 
 async def market_stream():
@@ -172,3 +173,16 @@ async def news_loop():
     while True:
         await collect_news_once()
         await asyncio.sleep(max(60, interval))
+
+
+async def context_candle_loop():
+    """Refresh recent 1h and 1d bars so longer-timeframe charts do not go stale."""
+    while True:
+        for interval, days in (("1h", 3), ("1d", 10)):
+            try:
+                await backfill_candles(days=days, interval=interval)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                upsert_feed_status(f"recent_{interval}_candles", "disconnected", error=str(exc)[:500])
+        await asyncio.sleep(60)
