@@ -16,20 +16,23 @@ SYMBOL = "BTCUSDT"
 REST = os.getenv("BINANCE_REST_BASE", "https://api.binance.com")
 WS_URL = os.getenv("BINANCE_WS_URL", "wss://stream.binance.com:9443/ws/btcusdt@trade")
 INTERVAL = os.getenv("HISTORICAL_INTERVAL", "1m")
-NEWS_URLS = [
+DEFAULT_NEWS_FEEDS = [
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "https://cointelegraph.com/rss",
+    "https://www.federalreserve.gov/feeds/press_all.xml",
+    "https://www.bls.gov/feed/bls_latest.rss",
 ]
+NEWS_URLS = [u.strip() for u in os.getenv("NEWS_FEEDS", ",".join(DEFAULT_NEWS_FEEDS)).split(",") if u.strip()]
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 async def backfill_candles(days: int = 30) -> int:
-    """Fetch recent one-minute candles; subsequent runs can safely upsert."""
+    """Fetch recent one-minute candles; full multi-year backfill is a separate resumable job."""
     start = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
     inserted = 0
     params = {"symbol": SYMBOL, "interval": INTERVAL, "startTime": start, "limit": 1000}
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with httpx.AsyncClient(timeout=30) as client:
         while True:
             response = await client.get(f"{REST}/api/v3/klines", params=params)
             response.raise_for_status()
@@ -50,12 +53,12 @@ async def backfill_candles(days: int = 30) -> int:
             if len(rows) < 1000:
                 break
             params["startTime"] = int(rows[-1][0]) + 1
-            await asyncio.sleep(0.15)
-    upsert_feed_status("historical_candles", "connected", utc_now())
+            await asyncio.sleep(0.2)
+    upsert_feed_status("recent_1m_candles", "connected", utc_now())
     return inserted
 
 async def market_stream():
-    """Persist public aggregate trade events. Reconnect with bounded backoff."""
+    """Persist public trade events; reconnect with bounded exponential backoff."""
     delay = 1
     while True:
         try:
@@ -64,7 +67,6 @@ async def market_stream():
                 delay = 1
                 async for raw in ws:
                     import json
-                    from datetime import datetime, timezone
                     msg = json.loads(raw)
                     received = utc_now()
                     with connect() as conn:
@@ -87,36 +89,82 @@ def _sentiment(title: str, summary: str) -> str:
     score = sum(w in text for w in positive) - sum(w in text for w in negative)
     return "positive" if score > 0 else "negative" if score < 0 else "neutral"
 
+def _classify_event(title: str, summary: str) -> tuple[str, int, str, str]:
+    """Transparent keyword taxonomy; labels are triage metadata, not causal conclusions."""
+    text = f"{title} {summary}".lower()
+    groups = {
+        "monetary_policy": ("federal reserve", "fed ", "interest rate", "rate decision", "fomc", "monetary policy", "powell"),
+        "macro_economics": ("inflation", "cpi", "ppi", "nonfarm payroll", "unemployment", "jobs report", "gdp", "treasury yield"),
+        "regulation": ("sec ", "sec:", "regulation", "regulatory", "lawsuit", "court ruling", "etf approval", "legislation"),
+        "security_incident": ("hack", "exploit", "breach", "stolen", "ransomware", "vulnerability"),
+        "institutional_adoption": ("institutional", "etf", "exchange-traded fund", "corporate treasury", "adoption", "custody"),
+        "crypto_market": ("bitcoin", "btc", "crypto", "cryptocurrency", "mining", "exchange", "stablecoin"),
+    }
+    matches = [(category, [word for word in words if word in text]) for category, words in groups.items()]
+    matches = [(category, words) for category, words in matches if words]
+    if not matches:
+        return "general", 0, "normal", ""
+    priority = {"security_incident": 6, "monetary_policy": 5, "macro_economics": 4, "regulation": 4, "institutional_adoption": 3, "crypto_market": 2}
+    category, words = max(matches, key=lambda item: priority[item[0]])
+    btc_terms = ("bitcoin", "btc", "crypto", "cryptocurrency", "digital asset", "blockchain", "etf")
+    relevance = min(100, 25 + 15 * sum(term in text for term in btc_terms) + 8 * len(words))
+    severity = "high" if category in ("security_incident", "monetary_policy") else "elevated" if category in ("macro_economics", "regulation") else "normal"
+    return category, relevance, severity, ",".join(words)
+
+def _published_at(entry) -> str | None:
+    parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+    if parsed:
+        from datetime import datetime, timezone
+        import calendar
+        return datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc).isoformat()
+    raw = entry.get("published") or entry.get("updated")
+    if not raw:
+        return None
+    try:
+        return parsedate_to_datetime(raw).astimezone(timezone.utc).isoformat()
+    except Exception:
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
+        except Exception:
+            return None
+
 async def collect_news_once() -> int:
     saved = 0
-    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "BTCResearchDashboard/0.1"}) as client:
+    async with httpx.AsyncClient(timeout=25, headers={"User-Agent": "BTCResearchDashboard/0.2 contact=local-research-project"}) as client:
         for feed_url in NEWS_URLS:
+            source = urlparse(feed_url).netloc
             try:
                 response = await client.get(feed_url)
                 response.raise_for_status()
-                parsed = feedparser.parse(response.text)
-                source = urlparse(feed_url).netloc
+                parsed = feedparser.parse(response.content)
                 for entry in parsed.entries:
                     title = (entry.get("title") or "").strip()
                     url = (entry.get("link") or "").strip()
                     if not title or not url:
                         continue
-                    summary = (entry.get("summary") or "")[:4000]
-                    published = entry.get("published")
-                    try:
-                        published_at = parsedate_to_datetime(published).astimezone(timezone.utc).isoformat() if published else None
-                    except Exception:
-                        published_at = None
+                    summary = (entry.get("summary") or entry.get("description") or "")[:6000]
+                    published_at = _published_at(entry)
+                    fetched_at = utc_now()
+                    sentiment = _sentiment(title, summary)
+                    category, relevance, severity, keywords = _classify_event(title, summary)
                     with connect() as conn:
                         cur = conn.execute(
                             """INSERT OR IGNORE INTO news_items(source,title,url,published_at,fetched_at,summary,sentiment_label)
                                VALUES(?,?,?,?,?,?,?)""",
-                            (source, title, url, published_at, utc_now(), summary, _sentiment(title, summary)),
+                            (source, title, url, published_at, fetched_at, summary, sentiment),
                         )
                         saved += cur.rowcount
+                        row = conn.execute("SELECT id FROM news_items WHERE url=?", (url,)).fetchone()
+                        if row and category != "general" and relevance >= 25:
+                            conn.execute(
+                                """INSERT OR IGNORE INTO global_events
+                                   (news_id,category,title,source,url,published_at,detected_at,relevance_score,severity,keywords)
+                                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                                (row["id"], category, title, source, url, published_at, fetched_at, relevance, severity, keywords),
+                            )
                 upsert_feed_status(f"news:{source}", "connected", utc_now())
             except Exception as exc:
-                upsert_feed_status(f"news:{urlparse(feed_url).netloc}", "disconnected", error=str(exc)[:500])
+                upsert_feed_status(f"news:{source}", "disconnected", error=str(exc)[:500])
     return saved
 
 async def news_loop():
