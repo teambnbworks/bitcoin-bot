@@ -40,6 +40,17 @@ select{background:#0b1220;color:#e8edf7;border:1px solid #34445e;border-radius:8
 <div style="overflow-x:auto"><table><thead><tr><th>Cycle</th><th>Peak</th><th>Trough</th><th>Drawdown</th><th>Review status</th></tr></thead><tbody id="dossierCycles"></tbody></table></div>
 <h3 style="font-size:14px;margin-top:18px">Major historical reference events</h3><div id="dossierEvents" class="muted"></div>
 </section>
+
+<section><div class="row"><h2>Paper-trading performance ledger</h2><span class="tag">SIMULATION ONLY · NO EXCHANGE ORDERS</span></div>
+<div class="grid">
+<div class="card"><div class="label">Closed simulations</div><div class="value" id="paperClosed">—</div></div>
+<div class="card"><div class="label">Win rate</div><div class="value" id="paperWinRate">—</div></div>
+<div class="card"><div class="label">Net simulated P&amp;L</div><div class="value" id="paperPnl">—</div></div>
+<div class="card"><div class="label">Open simulations</div><div class="value" id="paperOpen">—</div></div>
+</div>
+<p class="muted" id="paperNote">The ledger records virtual test positions only. The research model's automated hypothesis-generation pipeline is not yet connected to this ledger.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Created</th><th>Side</th><th>Entry</th><th>TP</th><th>SL</th><th>Exit</th><th>Result</th><th>Net P&amp;L</th></tr></thead><tbody id="paperRows"><tr><td colspan="8">No paper simulations recorded yet.</td></tr></tbody></table></div>
+</section>
 <section><h2>Research integrity</h2><p class="muted">Event categories and sentiment currently use transparent keyword rules for triage, not a trained AI model or causal market-impact claim. Historical backfill coverage is limited to the selected exchange's BTCUSDT listing history. Missing, stale, or disconnected feeds must never be treated as live.</p></section>
 </main>
 <script>
@@ -129,7 +140,20 @@ async function refreshDossier(){
   $("dossierEvents").innerHTML=(d.major_events||[]).map(x=>'<div class="news"><b>'+escapeHtml(x.date)+'</b> · '+escapeHtml(x.event)+'<small>'+escapeHtml(x.category)+' · '+escapeHtml(x.verification_status)+'</small></div>').join("");
  }catch(e){$("dossierNote").textContent="Dossier unavailable: "+e.message}
 }
+
+async function refreshPaper(){
+ try{
+  await fetch("/api/paper-trades/evaluate",{method:"POST"});
+  const r=await fetch("/api/paper-trades?limit=200");if(!r.ok)throw Error(r.status);
+  const d=await r.json(),s=d.stats||{};
+  $("paperClosed").textContent=Number(s.closed||0);
+  $("paperOpen").textContent=Number(s.opened||0);
+  $("paperWinRate").textContent=s.win_rate_pct===null?"—":s.win_rate_pct+"%";
+  $("paperPnl").textContent="$"+Number(s.net_pnl||0).toFixed(2);
+  $("paperRows").innerHTML=(d.trades||[]).map(t=>"<tr><td>"+fmtTime(t.created_at)+"</td><td>"+escapeHtml(t.direction)+"</td><td>$"+Number(t.entry_price).toFixed(2)+"</td><td>$"+Number(t.take_profit).toFixed(2)+"</td><td>$"+Number(t.stop_loss).toFixed(2)+"</td><td>"+(t.exit_price?"$"+Number(t.exit_price).toFixed(2):"—")+"</td><td>"+escapeHtml(t.exit_reason||t.status)+"</td><td>"+(t.pnl_net===null?"—":"$"+Number(t.pnl_net).toFixed(2))+"</td></tr>").join("")||'<tr><td colspan="8">No paper simulations recorded yet.</td></tr>';
+ }catch(e){$("paperNote").textContent="Paper ledger unavailable: "+e.message}
+}
 async function refresh(){try{const r=await fetch("/api/summary");if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$("connection").textContent="BACKEND OFFLINE"}}
 $("interval").addEventListener("change",drawChart);
-refresh();refreshTrades();refreshFlow();refreshBook();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(refreshTrades,2000);setInterval(refreshFlow,2000);setInterval(refreshBook,2000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
+refresh();refreshPaper();refreshTrades();refreshFlow();refreshBook();drawChart();refreshEvents();refreshDossier();setInterval(refresh,5000);setInterval(refreshPaper,5000);setInterval(refreshTrades,2000);setInterval(refreshFlow,2000);setInterval(refreshBook,2000);setInterval(drawChart,30000);setInterval(refreshEvents,60000);
 </script></body></html>
