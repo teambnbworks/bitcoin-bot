@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 load_dotenv("backend/.env")
 
 from .db import connect, init_db, upsert_feed_status
-from .collectors import backfill_candles, market_stream, news_loop, context_candle_loop
+from .collectors import backfill_candles, market_stream, news_loop, context_candle_loop, gdelt_loop
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 WEB_DIR = os.path.join(BASE, "backend", "web")
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(market_stream(), name="market-stream"),
         asyncio.create_task(news_loop(), name="news-collector"),
         asyncio.create_task(context_candle_loop(), name="context-candle-refresh"),
+        asyncio.create_task(gdelt_loop(), name="gdelt-news-collector"),
     ]
     app.state.tasks = tasks
     yield
