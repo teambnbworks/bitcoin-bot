@@ -9,6 +9,7 @@ A Bitcoin-only, zero-budget-first research dashboard. The project prioritizes da
 - Resumable historical OHLCV importer for full available Binance BTCUSDT daily and hourly history, starting from the pair's listing-era history.
 - SQLite persistence for local zero-cost development.
 - RSS collection from crypto and selected macroeconomic publishers.
+- GDELT global news collection for Bitcoin coverage, plus a bounded recent-news backfill utility.
 - Transparent keyword-based sentiment and event classification.
 - API endpoints for market summary, candles, news, events, feed health, and backfill progress.
 - Dashboard refresh every five seconds; market collection runs independently of the browser.
@@ -21,6 +22,16 @@ A Bitcoin-only, zero-budget-first research dashboard. The project prioritizes da
 4. Copy `backend/.env.example` to `backend/.env` if desired.
 5. Start the backend: `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`
 6. Open http://127.0.0.1:8000
+
+## Import recent global news archive
+
+GDELT DOC 2.0 can search a rolling window of approximately three months of global news coverage. To seed recent article metadata, run:
+
+\`\`\`bash
+python -m backend.app.backfill_gdelt --days 30
+\`\`\`
+
+Use \`--days 89\` for a longer recent window. The script waits between requests and deduplicates article URLs. GDELT's article-list response is capped at 250 records per request, so this is a partial archive, not a complete capture of every article. The live collector polls the latest rolling window periodically. GDELT provides article metadata; it does not guarantee full article text.
 
 ## Import historical data
 
@@ -36,7 +47,7 @@ The importer checkpoints each page in SQLite and resumes from the saved cursor i
 
 - Binance BTCUSDT history begins with that exchange pair's listing-era coverage, not Bitcoin's genesis in 2009.
 - The 1d and 1h backfill covers the available Binance pair history. The startup 1m import is bounded to the most recent 30 days by default.
-- RSS feeds expose only the publisher's retained feed window. They are not a complete historical news archive. The event table classifies collected articles; it does not prove that an event caused a price move.
+- RSS feeds expose only the publisher's retained feed window. GDELT adds broad multilingual global coverage over a rolling recent window, but article-list results are capped and are not exhaustive. The event table classifies collected articles; it does not prove that an event caused a price move.
 - Keyword sentiment/event tags are triage baselines, not trained AI predictions.
 - Free endpoints can throttle, change, or become unavailable. Feed health and timestamps must be checked before treating data as current.
 
