@@ -84,6 +84,26 @@ CREATE TABLE IF NOT EXISTS backfill_progress (
     PRIMARY KEY(symbol, interval)
 );
 
+CREATE TABLE IF NOT EXISTS paper_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK(direction IN ('LONG','SHORT')),
+    entry_price REAL NOT NULL,
+    take_profit REAL NOT NULL,
+    stop_loss REAL NOT NULL,
+    quantity REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN',
+    exit_price REAL,
+    exit_reason TEXT,
+    closed_at TEXT,
+    pnl_gross REAL,
+    fees REAL NOT NULL DEFAULT 0,
+    pnl_net REAL,
+    source TEXT NOT NULL DEFAULT 'research',
+    rationale TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_paper_status ON paper_trades(status, created_at);
+
 CREATE TABLE IF NOT EXISTS research_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
